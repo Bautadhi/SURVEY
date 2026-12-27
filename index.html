@@ -19762,67 +19762,90 @@ const openPivotFollowUpModal = openChartFollowUpModal;
 
 
 
-// Modal Helpers
+// Modal Helpers & Back-Button Stack Manager
+let cxOpenModalStack = [];
+let _cxPendingHistoryRewindCount = 0;
+let _cxIgnoreModalPopCount = 0;
+let _cxRewindTimer = null;
 
+function _syncModalBodyOverflow() {
+  document.body.style.overflow = cxOpenModalStack.length > 0 ? "hidden" : "";
+}
 
+function _hideModalDomOnly(id) {
+  const m = $(id);
+  if (m) m.style.display = "none";
+  const idx = cxOpenModalStack.lastIndexOf(id);
+  if (idx !== -1) cxOpenModalStack.splice(idx, 1);
+  _syncModalBodyOverflow();
+}
 
 function openModal(id) {
-
-
-
   const m = $(id);
+  if (!m) return;
 
-
-
-  if (m) {
-
-
-
-    m.style.display = "flex";
-
-
-
-    document.body.style.overflow = "hidden";
-
-
-
+  m.style.display = "flex";
+  const existingIdx = cxOpenModalStack.indexOf(id);
+  const alreadyOpen = existingIdx !== -1;
+  if (alreadyOpen) {
+    cxOpenModalStack.splice(existingIdx, 1);
   }
+  cxOpenModalStack.push(id);
+  _syncModalBodyOverflow();
 
+  if (alreadyOpen) return;
 
-
+  if (_cxPendingHistoryRewindCount > 0) {
+    _cxPendingHistoryRewindCount--;
+    if (_cxPendingHistoryRewindCount === 0 && _cxRewindTimer) {
+      clearTimeout(_cxRewindTimer);
+      _cxRewindTimer = null;
+    }
+    try {
+      history.replaceState({ cxModal: id, cxDepth: cxOpenModalStack.length }, "");
+    } catch(e) {}
+  } else {
+    try {
+      history.pushState({ cxModal: id, cxDepth: cxOpenModalStack.length }, "");
+    } catch(e) {}
+  }
 }
-
-
-
-
-
-
 
 function closeModal(id) {
+  const wasInStack = cxOpenModalStack.includes(id);
+  _hideModalDomOnly(id);
 
+  if (!wasInStack) return;
+  if (!(history.state && history.state.cxModal)) return;
 
-
-  const m = $(id);
-
-
-
-  if (m) {
-
-
-
-    m.style.display = "none";
-
-
-
-    document.body.style.overflow = "";
-
-
-
-  }
-
-
-
+  _cxPendingHistoryRewindCount++;
+  if (_cxRewindTimer) clearTimeout(_cxRewindTimer);
+  _cxRewindTimer = setTimeout(() => {
+    _cxRewindTimer = null;
+    const steps = _cxPendingHistoryRewindCount;
+    _cxPendingHistoryRewindCount = 0;
+    if (steps > 0 && history.state && history.state.cxModal) {
+      _cxIgnoreModalPopCount++;
+      try {
+        if (steps === 1) history.back();
+        else history.go(-steps);
+      } catch(e) {
+        _cxIgnoreModalPopCount = Math.max(0, _cxIgnoreModalPopCount - 1);
+      }
+    }
+  }, 0);
 }
+
+window.addEventListener("popstate", () => {
+  if (_cxIgnoreModalPopCount > 0) {
+    _cxIgnoreModalPopCount--;
+    return;
+  }
+  if (cxOpenModalStack.length > 0) {
+    const topId = cxOpenModalStack[cxOpenModalStack.length - 1];
+    _hideModalDomOnly(topId);
+  }
+});
 
 
 
